@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QPointF, QSize, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from client_ui import DateField
@@ -243,6 +243,22 @@ def _about(app, layout, version):
     row.addWidget(app.update_check)
     row.addWidget(app.update_apply)
     about.addLayout(row)
+    _divider(about)
+    def support_project():
+        url = QUrl('https://pay.cloudtips.ru/p/2e23af2f')
+        if not QDesktopServices.openUrl(url):
+            notice = QMessageBox(app)
+            notice.setWindowTitle('Поддержать MailPilot')
+            notice.setText('Браузер не открылся. Скопируйте ссылку на страницу MailPilot в CloudTips.')
+            notice.setInformativeText(url.toString())
+            notice.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                           Qt.TextInteractionFlag.TextSelectableByKeyboard)
+            notice.exec()
+    support = _button('Поддержать MailPilot', support_project)
+    support.setObjectName('supportProject')
+    support.setToolTip('Открыть страницу поддержки MailPilot на pay.cloudtips.ru в браузере')
+    _row(about, 'MailPilot Personal бесплатен',
+         'Поддержка добровольная. Страница CloudTips откроется в браузере.', support)
     _divider(about)
     about.addWidget(_label('© 2026 Авторы MailPilot Personal. Программу можно изменять и распространять '
                            'на условиях GNU AGPL версии 3. Программа предоставляется без гарантий. '

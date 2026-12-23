@@ -2,12 +2,12 @@
 
 Почтовый клиент для Windows и Android с доской задач, реестром переписки и распознаванием документов. Подключается к почтовому ящику напрямую. Для скачивания и получения обновлений регистрация на GitHub не требуется.
 
-**[Скачать последнюю версию](https://github.com/diggiti92/MailPilot-Personal/releases/latest)**
+**[Скачать последнюю версию](https://github.com/diggiti92/MailPilot-Personal/releases/latest)** · [Поддержать MailPilot в CloudTips](https://pay.cloudtips.ru/p/2e23af2f) · [Другие способы помочь](SUPPORT.md)
 
-| Платформа | Установить 0.9.1 | Почтовые сервисы |
+| Платформа | Установить 0.9.2 | Почтовые сервисы |
 | --- | --- | --- |
-| Windows x64 | [Установщик EXE](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.1/MailPilot-Setup-0.9.1.exe) | Mail.ru, VK WorkSpace, Яндекс, Gmail и ручная настройка IMAP и SMTP |
-| Android 8 и новее | [Приложение APK](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.1/MailPilot-Android-0.9.1.apk) | Mail.ru и VK WorkSpace |
+| Windows x64 | [Установщик EXE](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.2/MailPilot-Setup-0.9.2.exe) | Mail.ru, VK WorkSpace, Яндекс, Gmail и ручная настройка IMAP и SMTP |
+| Android 8 и новее | [Приложение APK](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.2/MailPilot-Android-0.9.2.apk) | Mail.ru и VK WorkSpace |
 
 ## С чего начать
 
@@ -41,7 +41,7 @@
 - **Windows** скачивает проверенный установщик и применяет его при полном выходе через меню или значок рядом с часами. Крестик обычно оставляет программу в фоне. Для немедленной установки сохраните черновики и нажмите **Обновить и перезапустить**.
 - **Android** автоматически загружает обновление в безлимитной сети. Установку нужно подтвердить в Android. Система может отложить фоновую проверку.
 
-Установщик Windows не имеет подписи Authenticode. Для ручной установки скачивайте файлы со страницы выпуска и сверяйте [SHA-256](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.1/SHA256SUMS.txt). Встроенный механизм обновлений проверяет подпись описания выпуска и контрольную сумму файла. Android дополнительно проверяет пакет и подпись приложения.
+Установщик Windows не имеет подписи Authenticode. Для ручной установки скачивайте файлы со страницы выпуска и сверяйте [SHA-256](https://github.com/diggiti92/MailPilot-Personal/releases/download/v0.9.2/SHA256SUMS.txt). Встроенный механизм обновлений проверяет подпись описания выпуска и контрольную сумму файла. Android дополнительно проверяет пакет и подпись приложения.
 
 ## Исходники и лицензия
 

@@ -168,8 +168,8 @@ if __name__ == "__main__":
     parser.add_argument('--output', type=Path, default=HERE / 'build')
     parser.add_argument('--alias', default='mailpilot')
     parser.add_argument('--cert')
-    parser.add_argument("--version", default="0.9.1")
-    parser.add_argument("--version-code", default=6, type=int)
+    parser.add_argument("--version", default="0.9.2")
+    parser.add_argument("--version-code", default=7, type=int)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mailpilot-personal-") as temporary:
         build(args, Path(temporary))

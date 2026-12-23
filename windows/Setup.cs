@@ -14,8 +14,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("MailPilot Personal Setup")]
 [assembly: AssemblyProduct("MailPilot Personal")]
-[assembly: AssemblyVersion("0.9.1.0")]
-[assembly: AssemblyFileVersion("0.9.1.0")]
+[assembly: AssemblyVersion("0.9.2.0")]
+[assembly: AssemblyFileVersion("0.9.2.0")]
 
 class Setup {
     private static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);

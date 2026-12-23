@@ -9,14 +9,14 @@ py -3.12 .\windows\package.py
 
 Первая команда скачивает Windows Embeddable Python 3.12.10, языковые данные русского и английского OCR и пакеты из [requirements.txt](requirements.txt) в `windows/build`. Для новой сборки используйте чистую папку сборки. Вторая команда компилирует [запускатель](Launcher.cs) и [установщик](Setup.cs), упаковывает модули из [modules.txt](modules.txt) и проверяет содержимое. Ключи издателя и доступ к почте для сборки не нужны. Для запуска с собственным каналом обновлений замените адрес и открытый ключ в [personal_update.py](app/personal_update.py).
 
-Результат находится в `dist/MailPilot-Personal-0.9.1/MailPilot-Setup-0.9.1.exe`. Команды ниже проверяют результат и распаковывают его в отдельный каталог для тестов без ярлыка и регистрации в автозапуске.
+Результат находится в `dist/MailPilot-Personal-0.9.2/MailPilot-Setup-0.9.2.exe`. Команды ниже проверяют результат и распаковывают его в отдельный каталог для тестов без ярлыка и регистрации в автозапуске.
 
 ```powershell
-$exe = (Resolve-Path '.\dist\MailPilot-Personal-0.9.1\MailPilot-Setup-0.9.1.exe').Path
+$exe = (Resolve-Path '.\dist\MailPilot-Personal-0.9.2\MailPilot-Setup-0.9.2.exe').Path
 $test = Join-Path $env:TEMP ('MailPilot-test-' + [guid]::NewGuid().ToString('N'))
 $proc = Start-Process -FilePath $exe -ArgumentList '--test-install', ('"' + $test + '"') -Wait -PassThru -WindowStyle Hidden
 if ($proc.ExitCode -ne 0) { throw 'Установка не прошла проверку' }
-$env:PERSONAL_TEST_INSTALL = Join-Path $test 'Programs\MailPilot-Personal-0.9.1'
+$env:PERSONAL_TEST_INSTALL = Join-Path $test 'Programs\MailPilot-Personal-0.9.2'
 & "$env:PERSONAL_TEST_INSTALL\runtime\python.exe" -B -X utf8 -m unittest discover -s tests -v
 ```
 

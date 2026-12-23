@@ -1,6 +1,6 @@
 # MailPilot Personal для Android
 
-Исходный код версии 0.9.1 (код Android 6). Приложение поддерживает Android 8.0 и новее. Для сборки нужен каталог Android из репозитория и соседний каталог [notices](../notices). Лицензия на код приложения — [GNU AGPL версии 3](../LICENSE). Лицензии сторонних компонентов приведены в [перечне](../notices/THIRD_PARTY_NOTICES.md).
+Исходный код версии 0.9.2 (код Android 7). Приложение поддерживает Android 8.0 и новее. Для сборки нужен каталог Android из репозитория и соседний каталог [notices](../notices). Лицензия на код приложения — [GNU AGPL версии 3](../LICENSE). Лицензии сторонних компонентов приведены в [перечне](../notices/THIRD_PARTY_NOTICES.md).
 
 ## Сборка для Windows x64
 
@@ -14,12 +14,12 @@ python .\package_apk.py --jdk $env:JAVA_HOME --platform $platform --tools $tools
 
 Скрипт собирает APK из Java и ресурсов, добавляет языковые данные OCR, лицензии и звуки, затем выравнивает архив. При первом запуске он загружает две библиотеки JavaMail, Tesseract4Android и две языковые модели в build/deps. Хеши SHA-256 всех пяти зависимостей приведены в скрипте и проверяются при каждой сборке. Для сборки без интернета их можно положить в build/deps заранее. Пароли от почты и доступ к GitHub не требуются.
 
-Результат — build/MailPilot-Android-0.9.1-unsigned.apk. Для установки на тестовом устройстве подпишите файл своим ключом. Например, для отладки можно создать локальный тестовый ключ и подписать APK стандартными инструментами Android SDK. Команды запросят пароли отдельно. Ключ нужно хранить вне репозитория и файлов выпуска.
+Результат — build/MailPilot-Android-0.9.2-unsigned.apk. Для установки на тестовом устройстве подпишите файл своим ключом. Например, для отладки можно создать локальный тестовый ключ и подписать APK стандартными инструментами Android SDK. Команды запросят пароли отдельно. Ключ нужно хранить вне репозитория и файлов выпуска.
 
 ```powershell
 $key = Join-Path $HOME 'mailpilot-personal-test.p12'
 & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -storetype PKCS12 -keystore $key -alias localtest -keyalg RSA -keysize 3072 -validity 3650
-& "$tools\apksigner.bat" sign --ks $key --ks-key-alias localtest --out .\build\localtest.apk .\build\MailPilot-Android-0.9.1-unsigned.apk
+& "$tools\apksigner.bat" sign --ks $key --ks-key-alias localtest --out .\build\localtest.apk .\build\MailPilot-Android-0.9.2-unsigned.apk
 & "$tools\apksigner.bat" verify --verbose .\build\localtest.apk
 ```
 

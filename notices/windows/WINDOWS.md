@@ -1,4 +1,4 @@
-# MailPilot Personal 0.9.1 для Windows
+# MailPilot Personal 0.9.2 для Windows
 
 [Программа, условия и исходники](../THIRD_PARTY_NOTICES.md) · [Исходные архивы PyPI и SHA-256](PYTHON_SOURCES.md)
 

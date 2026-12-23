@@ -113,6 +113,32 @@ class PersonalDesktop(unittest.TestCase):
             w.auto_sync()
             sync.assert_called_once_with(automatic=True)
 
+    def test_support_opens_only_on_click_without_user_data(self):
+        import settings_page
+        w = self.w
+        with patch.object(settings_page.QDesktopServices, 'openUrl', return_value=True) as launch:
+            w.open_section(7)
+            self.qt.processEvents()
+            buttons = w.findChildren(app.QPushButton, 'supportProject')
+            self.assertEqual(len(buttons), 1)
+            button = buttons[0]
+            self.assertEqual(button.text(), 'Поддержать MailPilot')
+            launch.assert_not_called()
+            for account in ('', ACCOUNT):
+                w.settings['account'] = account
+                w.update_mail_account()
+                before = json.dumps(w.settings, sort_keys=True)
+                button.click()
+                launch.assert_called_once()
+                self.assertEqual(launch.call_args.args[0].toString(),
+                                 'https://pay.cloudtips.ru/p/2e23af2f')
+                self.assertEqual(json.dumps(w.settings, sort_keys=True), before)
+                launch.reset_mock()
+            launch.return_value = False
+            with patch.object(settings_page.QMessageBox, 'exec', return_value=0) as notice:
+                button.click()
+                notice.assert_called_once()
+
     def test_update_check_and_clean_exit(self):
         w = self.w
         w.open_section(8)

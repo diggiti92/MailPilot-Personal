@@ -97,6 +97,12 @@ final class UpdatePanel {
         box.addView(ui.button("Лицензия GNU AGPL v3",ui.TEAL,ui.PAPER,this::license));
         box.addView(ui.button("Исходный код",ui.TEAL,ui.PAPER,()->open(ReleaseFeed.REPO+"/tree/"+tag)));
         box.addView(ui.button("Сторонние компоненты",ui.TEAL,ui.PAPER,()->open(ReleaseFeed.REPO+"/blob/"+tag+"/notices/THIRD_PARTY_NOTICES.md")));
+        ui.gap(box,8);
+        ui.divider(box);
+        ui.gap(box,12);
+        box.addView(ui.label("MailPilot бесплатен. Поддержка добровольная и не влияет на доступ к функциям. Кнопка откроет CloudTips в браузере.",14,ui.MUTED,false));
+        ui.gap(box,8);
+        box.addView(ui.button("Поддержать MailPilot",ui.TEAL,ui.LIGHT_TEAL,this::support),MailLayout.FILL,MailLayout.WRAP);
         draw();
     }
 
@@ -125,6 +131,14 @@ final class UpdatePanel {
     private void open(String url) {
         try { ui.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
         catch (RuntimeException blocked) { notice("Не удалось открыть ссылку"); }
+    }
+
+    private void support() {
+        // Ask Android to use a browser for this fixed public link. Never pass account or device details.
+        Intent page=new Intent(Intent.ACTION_VIEW,Uri.parse("https://pay.cloudtips.ru/p/2e23af2f"));
+        page.setSelector(new Intent(Intent.ACTION_VIEW,Uri.parse("https:")).addCategory(Intent.CATEGORY_BROWSABLE));
+        try { ui.startActivity(page); }
+        catch (RuntimeException blocked) { notice("Не удалось открыть страницу в браузере"); }
     }
 
     private void license() {
