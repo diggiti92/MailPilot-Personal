@@ -78,6 +78,9 @@ def _due_color(color, t):
 
 
 MAIL_PROJECT_TONES = {'Без объекта': 'neutral', 'Проверить': 'amber'}
+from profile_runtime import policy as _office
+if _office:
+    MAIL_PROJECT_TONES.update(_office.TONES)
 MAIL_STATUS_TONES = {
     'Проверка РД': 'amber', 'На согласование': 'amber', 'Проверить': 'amber',
     'Одобрено к направлению': 'green', 'Утверждено': 'green',

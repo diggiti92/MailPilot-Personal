@@ -1,10 +1,10 @@
-# MailPilot Personal 0.9.2
+# MailPilot 1.0.0
 
 Код приложения распространяется по [GNU Affero General Public License, версия 3](AGPL-3.0.txt) (AGPL-3.0-only). Программа предоставляется без гарантии. Сторонние компоненты сохраняют собственные условия и авторские права.
 
-* [Исходники MailPilot Personal 0.9.2 и инструкции по сборке](https://github.com/diggiti92/MailPilot-Personal/tree/v0.9.2)
-* [Архив исходников этой версии](https://github.com/diggiti92/MailPilot-Personal/archive/refs/tags/v0.9.2.zip)
-* [Полный комплект уведомлений, лицензий и ссылок на исходники библиотек](https://github.com/diggiti92/MailPilot-Personal/tree/v0.9.2/notices)
+* [Исходники MailPilot Personal 1.0.0 и инструкции по сборке](https://github.com/diggiti92/MailPilot-Personal/tree/v1.0.0)
+* [Архив исходников этой версии](https://github.com/diggiti92/MailPilot-Personal/archive/refs/tags/v1.0.0.zip)
+* [Полный комплект уведомлений, лицензий и ссылок на исходники библиотек](https://github.com/diggiti92/MailPilot-Personal/tree/v1.0.0/notices)
 
 На Windows этот документ и тексты лицензий лежат в папке `notices` установки. В APK документы для Android находятся в `assets/notices`. Лицензии отдельных файлов и сохранённые в них сведения об авторах также применяются.
 
@@ -30,4 +30,4 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ## Windows
 
-Библиотеки Qt, PySide6 и Shiboken6 версии 6.8.3 подключаются динамически по GNU LGPL v3. PyMuPDF 1.25.5 использует MuPDF 1.25.6 с GNU AGPL v3. [Тексты лицензий, исходники библиотек и сведения об их замене](https://github.com/diggiti92/MailPilot-Personal/blob/v0.9.2/notices/windows/WINDOWS.md) доступны также в файле `windows/WINDOWS.md` комплекта лицензий для Windows.
+Библиотеки Qt, PySide6 и Shiboken6 версии 6.8.3 подключаются динамически по GNU LGPL v3. PyMuPDF 1.25.5 использует MuPDF 1.25.6 с GNU AGPL v3. [Тексты лицензий, исходники библиотек и сведения об их замене](https://github.com/diggiti92/MailPilot-Personal/blob/v1.0.0/notices/windows/WINDOWS.md) доступны также в файле `windows/WINDOWS.md` комплекта лицензий для Windows.

@@ -1197,7 +1197,7 @@ public final class MainActivity extends MailLayout {
         box.removeAllViews();
         box.addView(label("Синхронизация задач",18,INK,true));gap(box,6);
         if (!cfg.optBoolean("taskSync")) {
-            box.addView(label("Подключите MailPilot Personal на ПК с тем же ящиком. Задачи, сроки и заметки будут обновляться на обоих устройствах.",14,MUTED,false));
+        box.addView(label("Подключите MailPilot на ПК с тем же ящиком. Задачи, сроки и заметки будут обновляться на обоих устройствах.",14,MUTED,false));
             gap(box,10);
             box.addView(button("Подключить ПК",PRIMARY_TEXT,TEAL,this::pairTasks));
             return;

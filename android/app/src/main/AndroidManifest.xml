@@ -10,7 +10,7 @@
             <data android:scheme="content" android:mimeType="application/vnd.android.package-archive"/>
         </intent>
     </queries>
-    <application android:label="MailPilot Personal" android:icon="@drawable/mailpilot"
+    <application android:label="MailPilot" android:icon="@drawable/mailpilot"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:enableOnBackInvokedCallback="true"

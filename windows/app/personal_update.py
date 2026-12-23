@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Signed GitHub Releases updates for MailPilot Personal on Windows.
+"""Signed GitHub Releases updates for MailPilot on Windows.
 
 The GitHub repository is a mirror, not a signing authority. No mailbox,
 GitHub accounts or authentication tokens are needed by this module.
 """
 import base64
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import os
@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 REPO = 'https://github.com/diggiti92/MailPilot-Personal'
 FEED = REPO + '/releases/latest/download/update-v1.json'
+BETA_FEED = 'https://raw.githubusercontent.com/diggiti92/MailPilot-Personal/main/channels/beta.json'
 PUBLIC_KEY = ('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY8suYrebdxdqSMV3LxfikeOF3w++'
               'LH9UCyJwB/s3CKHPNEWhXTCWx4N2ARU2iRSKJ2Du+MflO37NQzFaW7UawA==')
 _HOSTS = {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
@@ -52,6 +53,8 @@ class Release:
     name: str
     size: int
     digest: str
+    channel: str = 'stable'
+    notes: str = field(default='', compare=False)
 
     @property
     def url(self):
@@ -65,7 +68,7 @@ def _unique(items):
     return result
 
 
-def verify_manifest(envelope):
+def verify_manifest(envelope, channel='stable'):
     try:
         if len(envelope) > MAX_METADATA:
             raise InvalidUpdate()
@@ -80,17 +83,27 @@ def verify_manifest(envelope):
             raise InvalidUpdate()
         version = manifest['version']
         version_number(version)
+        # Older stable manifests did not have these optional fields. Only a
+        # user who explicitly opted in may accept a signed beta release.
+        track = manifest.get('channel', 'stable')
+        notes = manifest.get('notes', '')
+        if (channel not in ('stable', 'beta') or track not in ('stable', channel)
+                or not isinstance(notes, str) or len(notes) > 600
+                or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]', notes)):
+            raise InvalidUpdate()
         asset = manifest['windows']
         if (asset['name'] != f'MailPilot-Setup-{version}.exe'
                 or type(asset['size']) is not int or not 0 < asset['size'] <= MAX_INSTALLER
                 or not re.fullmatch('[a-f0-9]{64}', asset['sha256'])):
             raise InvalidUpdate()
-        return Release(version, asset['name'], asset['size'], asset['sha256'])
+        return Release(version, asset['name'], asset['size'], asset['sha256'], track, notes.strip())
     except Exception as exc:
         raise InvalidUpdate() from exc
 
 
 def _trusted(url):
+    if url == BETA_FEED:
+        return
     parts = urlsplit(url)
     if (parts.scheme != 'https' or parts.netloc not in _HOSTS or parts.fragment
             or '\\' in url or any(ord(char) < 33 for char in url)):
@@ -131,12 +144,12 @@ def _chunks(url, limit, cancelled):
             raise InvalidUpdate()
 
 
-def _read_receipt(cache):
+def _read_receipt(cache, channel):
     # The receipt is also a signed high-water mark, including after installation.
     try:
         with (cache/'update-v1.json').open('rb') as previous:
             envelope = previous.read(MAX_METADATA + 1)
-        return envelope, verify_manifest(envelope)
+        return envelope, verify_manifest(envelope, channel)
     except (OSError, InvalidUpdate):
         return None, None
 
@@ -169,25 +182,52 @@ def _atomic(target):
         path.unlink(missing_ok=True)
 
 
-def check_update(cache, current, cancelled, progress):
+def _latest(channel, cancelled):
+    # The beta pointer can also mirror a normal stable release. A prerelease
+    # must never be accepted from the stable URL, even by beta subscribers.
+    releases = []
+    failure = None
+    for url, track in [(FEED, 'stable')] + ([(BETA_FEED, 'beta')] if channel == 'beta' else []):
+        if cancelled():
+            raise Cancelled()
+        try:
+            data = b''.join(_chunks(url, MAX_METADATA, cancelled))
+            releases.append((data, verify_manifest(data, track)))
+        except (OSError, InvalidUpdate) as error:
+            if failure is None or isinstance(error, InvalidUpdate):
+                failure = error
+    if not releases:
+        raise failure
+    return max(releases, key=lambda pair: version_number(pair[1].version))
+
+
+def _cache(cache, channel):
+    if channel not in ('stable', 'beta'):
+        raise InvalidUpdate()
+    # Keep the old stable receipt and installer paths intact. Beta downloads
+    # cannot be replayed as a pending install after switching back to stable.
+    return cache/'beta' if channel == 'beta' else cache
+
+
+def check_update(cache, current, cancelled, progress, *, channel='stable'):
     """Return original signed bytes only when a verified upgrade is ready."""
     running = version_number(current)
+    cache = _cache(cache, channel)
     cache.mkdir(parents=True, exist_ok=True)
     # Only the single active instance writes to this directory. Remove remnants
     # of interrupted large downloads, even after an unexpected loss of power.
     for path in cache.glob('mp-*.part'):
         if path.is_file() and not path.is_symlink():
             path.unlink(missing_ok=True)
-    old_envelope, old = _read_receipt(cache)
+    old_envelope, old = _read_receipt(cache, channel)
     if old and version_number(old.version) <= running:
         (cache/old.name).unlink(missing_ok=True)
     try:
-        envelope = b''.join(_chunks(FEED, MAX_METADATA, cancelled))
+        envelope, latest = _latest(channel, cancelled)
     except OSError:
         if old and version_number(old.version) > running and _ready(cache, old):
             return old_envelope
         raise
-    latest = verify_manifest(envelope)
     if version_number(latest.version) <= running:
         return None
     if old and (version_number(latest.version) < version_number(old.version)
@@ -241,17 +281,29 @@ def _open_locked(path):
     return os.fdopen(fd, 'rb')
 
 
-def install_update(cache, current, envelope):
-    """Called after normal GUI shutdown with the Personal instance lock held."""
-    release = verify_manifest(envelope)
-    _, latest = _read_receipt(cache)
+def work_profile_exists():
+    local = os.environ.get('LOCALAPPDATA')
+    if not local:
+        return False
+    profile = Path(local)/'MailPilot'/'Profiles'/'Work'/'v1'/'profile.json'
+    return profile.is_file() and profile.resolve() == profile.absolute()
+
+
+def install_update(cache, current, envelope, *, channel='stable', work=False):
+    """Run after normal shutdown, with only the current profile's lock held."""
+    cache = _cache(cache, channel)
+    release = verify_manifest(envelope, channel)
+    _, latest = _read_receipt(cache, channel)
     if version_number(release.version) <= version_number(current) or latest != release:
+        raise InvalidUpdate()
+    if work and (not work_profile_exists() or version_number(release.version) < (1, 0, 0)):
         raise InvalidUpdate()
     target = Path(os.environ['LOCALAPPDATA'])/'Programs'/('MailPilot-Personal-' + release.version)
     setup = cache/release.name
     with _open_locked(setup) as stream:
         _verify_file(stream, release)
-        subprocess.run([str(setup), '--install'], cwd=cache, timeout=300, check=True,
+        command = [str(setup), '--install'] + (['--work'] if work else [])
+        subprocess.run(command, cwd=cache, timeout=300, check=True,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     launcher = target/'MailPilot.exe'
     if (not launcher.is_file() or launcher.resolve() != launcher.absolute()

@@ -13,6 +13,9 @@ def project_name(record):
 def project_choices(owner):
     names = {project_name(row) for row in owner.records.values()}
     names.update(project_name(row) for row in owner.personal_tasks.values())
+    from profile_runtime import policy
+    if policy:
+        names.update(policy.PROJECTS)
     return [UNTAGGED, *sorted(names - {''}, key=str.casefold)]
 
 

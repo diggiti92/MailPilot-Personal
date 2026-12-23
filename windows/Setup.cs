@@ -12,10 +12,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("MailPilot Personal Setup")]
-[assembly: AssemblyProduct("MailPilot Personal")]
-[assembly: AssemblyVersion("0.9.2.0")]
-[assembly: AssemblyFileVersion("0.9.2.0")]
+[assembly: AssemblyTitle("MailPilot Setup")]
+[assembly: AssemblyProduct("MailPilot")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 class Setup {
     private static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
@@ -137,17 +137,30 @@ class Setup {
         }
     }
 
-    private static bool CreateShortcut(string app) {
+    private static bool WorkProfileExists(string local) {
+        string profile = Path.Combine(local, "MailPilot", "Profiles", "Work", "v1", "profile.json");
+        return File.Exists(profile) && !File.GetAttributes(profile).HasFlag(FileAttributes.ReparsePoint);
+    }
+
+    private static bool CreateShortcut(string app, string local, bool work) {
         object shell = null;
         object shortcut = null;
         try {
             var shellType = Type.GetTypeFromProgID("WScript.Shell", true);
             shell = Activator.CreateInstance(shellType);
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            string path = Path.Combine(desktop, "MailPilot Personal.lnk");
+            if (work && !WorkProfileExists(local)) return false;
+            string path = Path.Combine(desktop, work ? "MailPilot.lnk" : "MailPilot Personal.lnk");
+            if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return false;
             shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });
             Type shortcutType = shortcut.GetType();
+            if (File.Exists(path)) {
+                string target = shortcutType.InvokeMember("TargetPath", BindingFlags.GetProperty, null, shortcut, null) as string;
+                string args = shortcutType.InvokeMember("Arguments", BindingFlags.GetProperty, null, shortcut, null) as string;
+                if (!IsManagedLauncher("\"" + target + "\" " + args, local, work)) return false;
+            }
             shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { Path.Combine(app, "MailPilot.exe") });
+            shortcutType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { work ? "--work" : "" });
             shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { app });
             shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
             return true;
@@ -159,35 +172,46 @@ class Setup {
         }
     }
 
-    private static bool IsManagedLauncher(string command, string local) {
+    private static bool IsManagedLauncher(string command, string local, bool work) {
         if (string.IsNullOrWhiteSpace(command)) return false;
         string launcher = command.Trim();
+        const string workArgument = " --work";
+        bool hasWorkArgument = launcher.EndsWith(workArgument, StringComparison.Ordinal);
+        if (hasWorkArgument) launcher = launcher.Substring(0, launcher.Length - workArgument.Length).TrimEnd();
         if (launcher.Length > 2 && launcher[0] == '"' && launcher[launcher.Length - 1] == '"')
             launcher = launcher.Substring(1, launcher.Length - 2);
-        string prefix = Path.Combine(local, "Programs", "MailPilot-Personal-");
+        string prefix = Path.Combine(local, "Programs", "MailPilot-");
         const string suffix = @"\MailPilot.exe";
         if (launcher.Length <= prefix.Length + suffix.Length ||
             !launcher.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
             !launcher.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             return false;
         string version = launcher.Substring(prefix.Length, launcher.Length - prefix.Length - suffix.Length);
-        return Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?\z");
+        Match folder = Regex.Match(version, @"\A(Work|Personal)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?\z",
+                                   RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!folder.Success) return false;
+        bool legacyWork = folder.Groups[1].Value.Equals("Work", StringComparison.OrdinalIgnoreCase);
+        return work == (legacyWork || hasWorkArgument);
     }
 
-    private static string AutostartCommand(string current, string local, string app, bool enable) {
-        return enable || IsManagedLauncher(current, local) ? "\"" + Path.Combine(app, "MailPilot.exe") + "\"" : null;
+    private static string AutostartCommand(string current, string local, string app, bool enable, bool work) {
+        if (!enable && !IsManagedLauncher(current, local, work)) return null;
+        return "\"" + Path.Combine(app, "MailPilot.exe") + "\"" + (work ? " --work" : "");
     }
 
-    private static string InstallForUser(string local, bool enableAutostart) {
+    private static string InstallForUser(string local, bool enableAutostart, bool work) {
+        if (work && !WorkProfileExists(local)) throw new InvalidOperationException("Рабочий профиль недоступен.");
         string app = Install(local);
+        string valueName = work ? "MailPilot" : RunValue;
         string current;
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) {
-            current = key == null ? null : key.GetValue(RunValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            current = key == null ? null : key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
         }
-        string command = AutostartCommand(current, local, app, enableAutostart);
+        string command = AutostartCommand(current, local, app, enableAutostart, work);
+        if (work && !WorkProfileExists(local)) throw new InvalidOperationException("Рабочий профиль недоступен.");
         if (command != null && command != current)
             using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
-                key.SetValue(RunValue, command, RegistryValueKind.String);
+                key.SetValue(valueName, command, RegistryValueKind.String);
         return app;
     }
 
@@ -198,10 +222,11 @@ class Setup {
             try {
                 if (args.Length == 1 && args[0] == "--verify-only") VerifyPackage(ReadManifest(), null);
                 else if (args[0] == "--install" &&
-                    (args.Length == 1 || (args.Length == 2 && args[1] == "--enable-autostart"))) {
-                    string app = InstallForUser(local, args.Length == 2);
+                    (args.Length == 1 || (args.Length == 2 && (args[1] == "--enable-autostart" || args[1] == "--work")))) {
+                    bool work = args.Length == 2 && args[1] == "--work";
+                    string app = InstallForUser(local, args.Length == 2 && !work, work);
                     Console.WriteLine(app);
-                    if (!CreateShortcut(app)) Console.Error.WriteLine("MailPilot Personal установлен. Не удалось создать ярлык на рабочем столе.");
+                    if (!CreateShortcut(app, local, work)) Console.Error.WriteLine("MailPilot установлен. Не удалось создать ярлык на рабочем столе.");
                 }
                 else if (args.Length == 2 && args[0] == "--test-install") Console.WriteLine(Install(Path.GetFullPath(args[1])));
                 else throw new ArgumentException("Используйте --install [--enable-autostart], --verify-only или --test-install <папка>.");
@@ -216,24 +241,24 @@ class Setup {
         Application.SetCompatibleTextRenderingDefault(false);
         int code = 1;
         bool finished = false;
-        using (var form = new Form { Text = "Установка MailPilot Personal " + Version, Width = 540, Height = 180,
+        using (var form = new Form { Text = "Установка MailPilot " + Version, Width = 540, Height = 180,
             StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false }) {
             form.Controls.Add(new Label { Left = 20, Top = 20, Width = 485, Height = 50,
-                Text = "Устанавливаю MailPilot Personal и проверяю файлы…" });
+                Text = "Устанавливаю MailPilot и проверяю файлы…" });
             form.Controls.Add(new ProgressBar { Left = 20, Top = 80, Width = 485, Style = ProgressBarStyle.Marquee });
             form.FormClosing += (s, e) => { if (!finished) e.Cancel = true; };
             form.Shown += async (s, e) => {
                 try {
-                    string app = await Task.Run(() => InstallForUser(local, false));
-                    string shortcut = CreateShortcut(app) ? "Ярлык MailPilot Personal находится на рабочем столе." : "Запустите MailPilot.exe из папки программы.";
-                    MessageBox.Show(form, "MailPilot Personal установлен. " + shortcut + "\n\n" + app +
-                        "\n\nОткройте MailPilot Personal, подключите почту и выберите дату первой загрузки.",
-                        "MailPilot Personal", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    string app = await Task.Run(() => InstallForUser(local, false, false));
+                    string shortcut = CreateShortcut(app, local, false) ? "Ярлык MailPilot Personal находится на рабочем столе." : "Запустите MailPilot.exe из папки программы.";
+                    MessageBox.Show(form, "MailPilot установлен. " + shortcut + "\n\n" + app +
+                        "\n\nОткройте MailPilot, подключите почту и выберите дату первой загрузки.",
+                        "MailPilot", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     code = 0;
                 } catch (Exception error) {
                     MessageBox.Show(form, "Установка не завершена.\n" + error.Message,
-                        "MailPilot Personal", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        "MailPilot", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 } finally {
                     finished = true;
                     form.Close();

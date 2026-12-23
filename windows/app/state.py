@@ -144,6 +144,9 @@ class State(Store):
                'parents':[h['id'] for h in heads],'device':self.device,
                'device_name':socket.gethostname()[:80],'created':datetime.now(timezone.utc).isoformat()}
         self._write_event(event,False)
+        from profile_runtime import policy
+        if policy:
+            policy.changed(self,entity,field,value,heads)
         # A reanalysis copies task_enabled; only an explicit toggle is a board change.
         toggled=(field=='analysis' and 'task_enabled' in value and
                  (not heads or any(h['value'].get('task_enabled') != value['task_enabled'] for h in heads)))

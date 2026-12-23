@@ -32,6 +32,7 @@ online_mail.py
 original_mail.py
 personal_tasks.py
 personal_update.py
+profile_runtime.py
 presentation.py
 preview.py
 project_picker.py

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from client_ui import DateField
 from design_ui import ui_icon
 from themes import THEMES, palette
+from profile_runtime import policy
 
 
 def style_settings(dark):
@@ -224,7 +225,15 @@ def _advanced(app, scroll, layout):
 def _about(app, layout, version):
     from components import root
     from personal_update import REPO
-    about = _panel(layout, 'О программе', f'MailPilot Personal  ·  {version}')
+    profile = 'Work' if policy else 'Personal'
+    about = _panel(layout, 'О программе', f'MailPilot {version}  ·  {profile}')
+    app.update_channel = QComboBox()
+    app.update_channel.setAccessibleName('Канал обновлений')
+    app.update_channel.addItem('Stable · стабильный', 'stable')
+    app.update_channel.addItem('Beta · тестовый', 'beta')
+    _row(about, 'Канал обновлений',
+         'Stable получает проверенные выпуски. Beta позволяет попробовать новые функции раньше. '
+         'Возврат к Stable не понижает установленную версию.', app.update_channel)
     enabled = app.settings.get('automatic_app_updates', True) is True
     app.auto_update = _Switch('Обновлять программу автоматически', 'automaticAppUpdates', enabled)
     _row(about, 'Обновлять программу автоматически',
@@ -243,6 +252,11 @@ def _about(app, layout, version):
     row.addWidget(app.update_check)
     row.addWidget(app.update_apply)
     about.addLayout(row)
+    app.update_notes = _label('')
+    app.update_notes.setTextFormat(Qt.TextFormat.PlainText)
+    app.update_notes.setWordWrap(True)
+    app.update_notes.hide()
+    about.addWidget(app.update_notes)
     _divider(about)
     def support_project():
         url = QUrl('https://pay.cloudtips.ru/p/2e23af2f')
@@ -257,10 +271,10 @@ def _about(app, layout, version):
     support = _button('Поддержать MailPilot', support_project)
     support.setObjectName('supportProject')
     support.setToolTip('Открыть страницу поддержки MailPilot на pay.cloudtips.ru в браузере')
-    _row(about, 'MailPilot Personal бесплатен',
+    _row(about, 'MailPilot бесплатен',
          'Поддержка добровольная. Страница CloudTips откроется в браузере.', support)
     _divider(about)
-    about.addWidget(_label('© 2026 Авторы MailPilot Personal. Программу можно изменять и распространять '
+    about.addWidget(_label('© 2026 Авторы MailPilot. Программу можно изменять и распространять '
                            'на условиях GNU AGPL версии 3. Программа предоставляется без гарантий. '
                            'Qt и PySide6 используются на условиях GNU LGPL версии 3.'))
     links = QHBoxLayout()
@@ -357,6 +371,13 @@ def _preferences(app, layout, sounds, startup_enabled):
 
     app.auto = _Switch('Обновлять почту каждые 5 минут', 'autoSync', app.settings['auto_sync'])
     _row(mail, 'Автообновление', 'Каждые 5 минут после первой загрузки вручную', app.auto)
+    if policy:
+        _divider(mail)
+        name = policy.SORT_LABEL
+        app.auto_sort = _Switch(name, 'profileSort', app.settings[policy.SORT_KEY])
+        _row(mail, name, 'Рабочее правило имеет приоритет над дополнительными правилами. '
+             'Письма с подтверждённым объектом переносятся и отмечаются прочитанными.', app.auto_sort)
+        _row(mail, 'Папка для переноса', 'Папка рабочего профиля', app.fields['destination'])
     _divider(mail)
     app.fields['since'].setMaximumWidth(142)
     _row(mail, 'Письма с даты', '', app.fields['since'])
@@ -404,6 +425,7 @@ def _bind_form(app, header):
     def changed():
         dirty = (any(field.text().strip() != app.settings[k] for k, field in app.fields.items())
                  or app.settings['auto_sync'] != app.auto.isChecked()
+                 or (policy is not None and app.settings[policy.SORT_KEY] != app.auto_sort.isChecked())
                  or app.settings['analysis_mode'] != app.analysis_mode.currentData())
         pending.setVisible(dirty)
         reset.setVisible(dirty)
@@ -418,6 +440,8 @@ def _bind_form(app, header):
             saved[key] = app.settings[key]
         if reset_all:
             app.auto.setChecked(app.settings['auto_sync'])
+            if policy:
+                app.auto_sort.setChecked(app.settings[policy.SORT_KEY])
             app.analysis_mode.setCurrentIndex(app.analysis_mode.findData(app.settings['analysis_mode']))
         changed()
 
@@ -438,6 +462,8 @@ def _bind_form(app, header):
     for key, field in app.fields.items():
         (field.dateChanged if key == 'since' else field.textChanged).connect(changed)
     app.auto.toggled.connect(changed)
+    if policy:
+        app.auto_sort.toggled.connect(changed)
     app.analysis_mode.currentIndexChanged.connect(changed)
     app.refresh_settings_fields = refresh_fields
     app.settings_dirty = save.isEnabled
@@ -463,6 +489,8 @@ def build_settings(app, sounds, startup_enabled, version):
     layout.setContentsMargins(0, 0, 4, 4)
     layout.setSpacing(16)
     app.fields = {}
+    if policy:
+        app.fields['destination'] = QLineEdit(str(app.settings['destination']))
     for key in ('since', 'inbox', 'sent', 'tesseract', 'tessdata', 'llama_cli', 'model'):
         field = DateField if key == 'since' else QLineEdit
         app.fields[key] = field(str(app.settings[key]))

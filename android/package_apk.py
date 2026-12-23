@@ -130,18 +130,20 @@ def build(args, work):
         artifact = signed
         suffix = ''
     run(tool / "zipalign.exe", "-c", "-P", 16, 4, artifact)
-    check_public(artifact, tool)
+    check_public(artifact, tool, args.version, args.version_code)
     output = args.output / f"MailPilot-Android-{args.version}{suffix}.apk"
     output.parent.mkdir(exist_ok=True, parents=True)
     shutil.copyfile(artifact, output)
     print(output)
 
 
-def check_public(apk, tool):
+def check_public(apk, tool, version, code):
     package = "ru.mailpilot.personal"
     badging = run(tool / "aapt2.exe", "dump", "badging", apk, stdout=subprocess.PIPE).stdout
     if ("package: name='" + package + "'").encode() not in badging:
         raise ValueError("Expected the standalone Personal application ID")
+    if f"versionCode='{code}' versionName='{version}'".encode() not in badging or b"application-label:'MailPilot'" not in badging:
+        raise ValueError("Unexpected application label or version")
     if b"application-debuggable" in badging:
         raise ValueError("Not a release build")
     with ZipFile(apk) as archive:
@@ -152,7 +154,8 @@ def check_public(apk, tool):
                 data = archive.read(name).decode("utf-8", "ignore").lower()
                 if name == "classes.dex" and "_mailpilot_tasks_public_v2" not in data:
                     raise ValueError("Missing public task namespace")
-                if name == "classes.dex" and "/releases/latest/download/update-v1.json" not in data:
+                if name == "classes.dex" and not all(endpoint in data for endpoint in
+                        ("/releases/latest/download/update-v1.json", "/main/channels/beta.json")):
                     raise ValueError("Missing update manifest endpoint")
     print("Verified package ID, resources and alignment.")
 
@@ -168,8 +171,8 @@ if __name__ == "__main__":
     parser.add_argument('--output', type=Path, default=HERE / 'build')
     parser.add_argument('--alias', default='mailpilot')
     parser.add_argument('--cert')
-    parser.add_argument("--version", default="0.9.2")
-    parser.add_argument("--version-code", default=7, type=int)
+    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version-code", default=8, type=int)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mailpilot-personal-") as temporary:
         build(args, Path(temporary))

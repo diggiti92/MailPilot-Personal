@@ -25,6 +25,7 @@ public final class UpdateJob extends JobService {
     static final int PERIODIC=111, START=112;
     static final long INTERVAL=12L*60*60*1000;
     private static final String MANIFEST="signed";
+    private static final Object CHANNEL_LOCK=new Object();
     private Thread work;
 
     static SharedPreferences prefs(Context context) {
@@ -32,6 +33,15 @@ public final class UpdateJob extends JobService {
     }
 
     static boolean enabled(Context context) { return prefs(context).getBoolean("enabled",true); }
+    static boolean beta(Context context) { return prefs(context).getBoolean("beta",false); }
+
+    static void setBeta(Context context,boolean beta) {
+        synchronized (CHANNEL_LOCK) {
+            if (beta==beta(context)) return;
+            prefs(context).edit().putBoolean("beta",beta).remove(MANIFEST).remove("checked").remove("ready").apply();
+        }
+        schedule(context);
+    }
 
     static void schedule(Context context) {
         JobScheduler scheduler=context.getSystemService(JobScheduler.class);
@@ -98,8 +108,8 @@ public final class UpdateJob extends JobService {
         catch (Exception failure) { return ""; }
     }
 
-    private static ReleaseFeed newer(Context context, String envelope) throws Exception {
-        ReleaseFeed feed=ReleaseFeed.decode(envelope,ReleaseFeed.PUBLIC_KEY);
+    private static ReleaseFeed newer(Context context, ReleaseFeed feed) throws Exception {
+        if (feed.beta && !beta(context)) return null;
         PackageInfo here=installed(context,0);
         return feed.newer(here.versionName,code(here)) ? feed : null;
     }
@@ -107,7 +117,7 @@ public final class UpdateJob extends JobService {
     static ReleaseFeed available(Context context) {
         String signed=prefs(context).getString(MANIFEST,null);
         if (signed==null) return null;
-        try { return newer(context,signed); }
+        try { return newer(context,ReleaseFeed.decode(signed,ReleaseFeed.PUBLIC_KEY)); }
         catch (Exception ignored) { return null; }
     }
 
@@ -121,13 +131,18 @@ public final class UpdateJob extends JobService {
 
     static synchronized ReleaseFeed check(Context context, boolean automatic) throws Exception {
         if (automatic && (!enabled(context) || Thread.currentThread().isInterrupted())) return null;
-        String signed=ReleaseFeed.fetch();
-        ReleaseFeed update=newer(context,signed);
-        if (automatic && (!enabled(context) || Thread.currentThread().isInterrupted())) return null;
-        SharedPreferences.Editor edit=prefs(context).edit().putLong("checked",System.currentTimeMillis());
-        if (update==null) edit.remove(MANIFEST);
-        else edit.putString(MANIFEST,signed);
-        edit.apply();
+        boolean includeBeta=beta(context);
+        ReleaseFeed latest=ReleaseFeed.latest(includeBeta,ReleaseFeed.PUBLIC_KEY,ReleaseFeed::fetch);
+        ReleaseFeed update=newer(context,latest);
+        // Never block a settings change on the network, or publish a stale result after switching channels.
+        synchronized (CHANNEL_LOCK) {
+            if (includeBeta!=beta(context)) return null;
+            if (automatic && (!enabled(context) || Thread.currentThread().isInterrupted())) return null;
+            SharedPreferences.Editor edit=prefs(context).edit().putLong("checked",System.currentTimeMillis());
+            if (update==null) edit.remove(MANIFEST);
+            else edit.putString(MANIFEST,update.envelope);
+            edit.apply();
+        }
         File dir=new File(context.getCacheDir(),"personal-updates");
         File[] cacheFiles=dir.listFiles();
         if (cacheFiles!=null) {

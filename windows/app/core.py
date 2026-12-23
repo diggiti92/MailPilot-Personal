@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone, timedelta
 from email import policy
+from profile_runtime import policy as _office
 from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
@@ -203,6 +204,9 @@ class Extractor:
         raise RuntimeError('Формат пока не поддерживается: '+suffix)
 
 def classify(sources):
+    if _office:
+        from local_analysis import classify as local_classify
+        return local_classify(sources)
     """Read explicit fields only. An address or a drawing code never assigns a project."""
     projects = {}
     evidence = []
@@ -279,6 +283,9 @@ def supporting_parts(message):
 
 
 def analyze(raw,account,extractor,settings=None,progress=None,cache=None):
+    if _office:
+        from local_analysis import analyze as local_analyze
+        return local_analyze(raw, account, extractor, settings, progress, cache)
     progress=progress or (lambda text: None)
     progress("Читаю текст письма")
     settings=settings or {}

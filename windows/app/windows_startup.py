@@ -3,6 +3,7 @@
 import os
 
 from components import root
+from profile_runtime import policy
 
 try:
     import winreg
@@ -11,12 +12,12 @@ except ImportError:
 
 
 _RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
-_VALUE_NAME = 'MailPilotPersonal'
+_VALUE_NAME = 'MailPilot' if policy else 'MailPilotPersonal'
 
 
 def _launcher_command():
     launcher = (root() / 'MailPilot.exe').resolve()
-    return f'"{launcher}"' if launcher.is_file() else None
+    return (f'"{launcher}"' + (' --work' if policy else '')) if launcher.is_file() else None
 
 
 def is_startup_enabled():

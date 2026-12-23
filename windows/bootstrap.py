@@ -30,6 +30,17 @@ def start():
     if not (app_dir / 'app.py').is_file():
         raise FileNotFoundError('Установка повреждена')
     sys.path.insert(0, str(app_dir))
+    import profile_runtime
+    if '--work' in sys.argv[1:]:
+        try:
+            profile_runtime.activate()
+            home = profile_runtime.data_dir()
+            if not (home/'letters.sqlite3').is_file() or not (home/'settings.json').is_file():
+                raise ValueError()
+            if not isinstance(json.loads((home/'settings.json').read_text(encoding='utf-8-sig')), dict):
+                raise ValueError()
+        except Exception as exc:
+            raise RuntimeError('Не удалось проверить рабочий профиль. Открытие отменено.') from exc
     import app
     if app.VERSION != version:
         raise ValueError('Версия приложения не соответствует установке')
@@ -40,11 +51,13 @@ if __name__ == '__main__':
     try:
         start()
     except Exception:
-        log_dir = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'MailPilotPublic'
+        work = '--work' in sys.argv[1:]
+        log_dir = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / ('MailPilot' if work else 'MailPilotPublic')
         log_dir.mkdir(exist_ok=True, parents=True)
         log = log_dir / 'startup-error.log'
         log.write_text(traceback.format_exc(), encoding='utf-8')
         if os.name == 'nt' and '--check-qt' not in sys.argv:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, 'Не удалось запустить программу. Журнал\n' + str(log), 'MailPilot Personal', 16)
+            msg = 'Проверьте файлы рабочего профиля. Открытие отменено.' if work else 'Не удалось запустить программу.'
+            ctypes.windll.user32.MessageBoxW(None, msg + ' Журнал\n' + str(log), 'MailPilot', 16)
         raise

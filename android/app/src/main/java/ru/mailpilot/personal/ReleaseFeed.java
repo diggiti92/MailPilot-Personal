@@ -20,15 +20,19 @@ import javax.net.ssl.HttpsURLConnection;
 final class ReleaseFeed {
     static final String REPO = "https://github.com/diggiti92/MailPilot-Personal";
     static final String MANIFEST = REPO + "/releases/latest/download/update-v1.json";
+    static final String BETA_MANIFEST =
+        "https://raw.githubusercontent.com/diggiti92/MailPilot-Personal/main/channels/beta.json";
     static final String PUBLIC_KEY =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY8suYrebdxdqSMV3LxfikeOF3w++LH9UCyJwB/s3CKHPNEWhXTCWx4N2ARU2iRSKJ2Du+MflO37NQzFaW7UawA==";
     static final int MAX_FEED = 16384, MAX_APK = 96 * 1024 * 1024;
     private static final String PART = "(0|[1-9][0-9]{0,7})";
     private static final String VERSION = PART + "\\." + PART + "\\." + PART;
-    final String version, hash;
+    final String version, hash, notes, envelope;
+    final boolean beta;
     final int code, size;
-    private ReleaseFeed(String version, int code, int size, String hash) {
+    private ReleaseFeed(String version, int code, int size, String hash, boolean beta, String notes, String envelope) {
         this.version=version; this.code=code; this.size=size; this.hash=hash;
+        this.beta=beta; this.notes=notes; this.envelope=envelope;
     }
 
     private static void require(boolean valid) throws IOException {
@@ -48,6 +52,11 @@ final class ReleaseFeed {
         JSONObject metadata = new JSONObject(new String(body, StandardCharsets.UTF_8));
         require(Integer.valueOf(1).equals(metadata.get("schema")));
         require("MailPilot Personal".equals(metadata.get("product")));
+        Object channel=metadata.has("channel") ? metadata.get("channel") : "stable";
+        require("stable".equals(channel) || "beta".equals(channel));
+        require(!metadata.has("notes") || metadata.get("notes") instanceof String);
+        String notes=metadata.optString("notes","");
+        require(notes.codePointCount(0,notes.length()) <= 600);
         String version = metadata.getString("version");
         require(version.matches(VERSION));
         JSONObject apk = metadata.getJSONObject("android");
@@ -56,7 +65,32 @@ final class ReleaseFeed {
         require(apk.get("size") instanceof Integer && apk.getInt("size") > 0 && apk.getInt("size") <= MAX_APK);
         String hash = apk.getString("sha256");
         require(hash.matches("[0-9a-f]{64}"));
-        return new ReleaseFeed(version, apk.getInt("versionCode"), apk.getInt("size"), hash);
+        return new ReleaseFeed(version, apk.getInt("versionCode"), apk.getInt("size"), hash,
+            "beta".equals(channel), notes.trim(), text);
+    }
+
+    interface Source { String fetch(String url) throws Exception; }
+
+    // The stable endpoint must never opt a user into beta. The beta endpoint may
+    // mirror a stable release when the publisher has no newer test build.
+    static ReleaseFeed latest(boolean includeBeta, String publicKey, Source source) throws Exception {
+        ReleaseFeed stable=null;
+        try {
+            ReleaseFeed candidate=decode(source.fetch(MANIFEST),publicKey);
+            require(!candidate.beta);
+            stable=candidate;
+        } catch (Exception failure) {
+            if (!includeBeta || Thread.currentThread().isInterrupted()) throw failure;
+        }
+        if (!includeBeta) return stable;
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+        try {
+            ReleaseFeed extra=decode(source.fetch(BETA_MANIFEST),publicKey);
+            if (stable==null || extra.newer(stable.version,stable.code)) return extra;
+        } catch (Exception failure) {
+            if (stable==null || Thread.currentThread().isInterrupted()) throw failure;
+        }
+        return stable;
     }
 
     boolean newer(String current, long installedCode) {
@@ -76,6 +110,7 @@ final class ReleaseFeed {
         if (!"https".equals(target.getScheme()) || target.getUserInfo()!=null || target.getFragment()!=null ||
             (target.getPort()!=-1 && target.getPort()!=443) || target.getHost()==null) return false;
         switch (target.getHost().toLowerCase(Locale.ROOT)) {
+            case "raw.githubusercontent.com": return BETA_MANIFEST.equals(target.toString());
             case "github.com":
                 return target.getRawPath().startsWith("/diggiti92/MailPilot-Personal/releases/");
             case "release-assets.githubusercontent.com":
@@ -113,8 +148,9 @@ final class ReleaseFeed {
         throw new IOException("Слишком много перенаправлений");
     }
 
-    static String fetch() throws Exception {
-        HttpsURLConnection c=open(MANIFEST,MAX_FEED);
+    static String fetch(String url) throws Exception {
+        require(MANIFEST.equals(url) || BETA_MANIFEST.equals(url));
+        HttpsURLConnection c=open(url,MAX_FEED);
         try (InputStream in=c.getInputStream()) {
             ByteArrayOutputStream buffer=new ByteArrayOutputStream();
             copy(in,buffer,MAX_FEED,null);

@@ -53,15 +53,24 @@ from windows_startup import is_startup_enabled, set_startup_enabled
 from update_ui import UpdateController, relaunch
 from mail_notifications import new_incoming_since, received_since
 import mail_rules
+import profile_runtime
+from profile_runtime import policy as office
 
 VERSION=json.loads(Path(__file__).with_name('version.json').read_text())['version']
-DATA=Path(os.environ.get('MAILPILOT_PUBLIC_DATA',Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'MailPilotPublic'))
+DATA=profile_runtime.data_dir()
+PRODUCT='MailPilot Work' if office else 'MailPilot Personal'
 DEFAULTS={'account':'','remember_mail_password':True,'since':datetime.now(MSK).date().isoformat(),'inbox':'INBOX','sent':'Sent','tesseract':'','tessdata':'','llama_cli':'','model':'','theme':DEFAULT_THEME,'auto_sync':True,'analysis_mode':'fast','notify_new_mail':True,'mail_notification_sound':'soft','sync_all_folders':False,'storage_mode':'online','workdesk_version':1}
 MAIL_NOTIFICATION_SOUNDS=(('Мягкий','soft'),('Короткий','short'),('Колокольчик','bell'),
                           ('Системный','system'),('Без звука','silent'))
 WORK_FOLDER_SETTINGS=('inbox','sent')
+if office:
+    DEFAULTS.update(office.DEFAULTS)
+    WORK_FOLDER_SETTINGS += ('destination',)
 FILTERS=['Все','С объектом','Без объекта','С вложениями',CHECK,'Исходящие','Важные','Непрочитанные',WORK,READ,REVIEW,INVITATIONS,'Входящие']
 FILTER_LABELS=dict(zip(FILTERS, ('Все письма','С объектом','Без объекта','С вложениями','Уточнить','Отправленные','Важные','Непрочитанные',WORK,READ,REVIEW,INVITATIONS,'Входящие')))
+if office:
+    FILTERS.extend(office.FILTERS)
+    FILTER_LABELS.update(office.FILTERS)
 WORK_FILTER_HINTS={
     WORK:'Активные проверки РД, актуальные приглашения и непрочитанные письма.',
     INVITATIONS:'Сегодняшние, предстоящие и ещё не обработанные приглашения без даты.',
@@ -137,7 +146,7 @@ class RegistryModel(QAbstractTableModel):
         self.rows = rows
         self.endResetModel()
 
-class App(QMainWindow):
+class App(QMainWindow, office.Workspace if office else object):
     shutdown_finished = Signal()
 
     def __init__(self,defer_startup=False):
@@ -147,7 +156,9 @@ class App(QMainWindow):
                 saved_settings = json.loads(self.config.read_text(encoding='utf-8'))
                 self.settings.update(saved_settings)
                 # An existing explicit sorting choice is kept. New accounts are read-only by default for sorting.
-            except Exception:pass
+            except Exception:
+                if office:
+                    raise
         self.settings=discover(self.settings)
         load_theme(self.settings)
         self.store=None;self.creds=Credentials(DATA);self.analysis_cache=None;self.startup_failed=False;self.startup_loading=defer_startup;self.startup_start=time.perf_counter()
@@ -156,6 +167,8 @@ class App(QMainWindow):
         self.worker=None;self.log=[];self.started=0;self.selection=None;self.filter=WORK;self.records={};self.closing=False;self.selected_folder=None;self.folder_ids={};self.settings_lock=threading.RLock()
         self.tray_icon=None
         self.personal_tasks = {}
+        if office:
+            office.init_workspace(self)
         self.registry_index = {}
         self.local_seen=set()
         self.new_incoming_ids=set()
@@ -163,7 +176,7 @@ class App(QMainWindow):
         self.pending_mail_notifications=set()
         self.export_worker=None
         self._open_read_target=None;self._keep_read_context=None;self.open_read_timer=QTimer(self);self.open_read_timer.setSingleShot(True);self.open_read_timer.timeout.connect(self.flush_open_read)
-        self.setWindowIcon(app_icon());self.setWindowTitle('MailPilot Personal '+VERSION+' — почта');self.resize(1440,900);self.setMinimumSize(1080,710)
+        self.setWindowIcon(app_icon());self.setWindowTitle(PRODUCT+' '+VERSION+' — почта');self.resize(1440,900);self.setMinimumSize(1080,710)
         outer=QWidget();self.setCentralWidget(outer);layout=QVBoxLayout(outer);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
         body=QWidget();row=QHBoxLayout(body);row.setContentsMargins(0,0,0,0);row.setSpacing(0);layout.addWidget(body,1)
         self.build_sidebar(row)
@@ -492,10 +505,10 @@ class App(QMainWindow):
 
     def init_tray(self):
         self.tray_icon=QSystemTrayIcon(self.windowIcon(),self)
-        self.tray_icon.setToolTip('MailPilot Personal')
+        self.tray_icon.setToolTip(PRODUCT)
         menu=QMenu(self)
-        menu.addAction('Открыть MailPilot Personal',self.restore_main_window)
-        menu.addAction('Выйти из MailPilot Personal',self.exit_from_tray)
+        menu.addAction('Открыть '+PRODUCT,self.restore_main_window)
+        menu.addAction('Выйти из '+PRODUCT,self.exit_from_tray)
         self.tray_icon.setContextMenu(menu)
         self.tray_icon.activated.connect(self.on_tray_activated)
         self.tray_icon.show()
@@ -522,11 +535,15 @@ class App(QMainWindow):
 
     def prepare_data(self,progress=lambda text:None):
         database=DATA/'letters.sqlite3'
+        if office and not database.is_file():
+            raise RuntimeError('Рабочий реестр не найден. Создание пустой базы отменено.')
         if database.exists() and self.settings.get('data_version')!=VERSION:
             from storage_maintenance import backup_database
             backup_database(database,DATA/'backups',progress)
         self.store=State(database,progress=progress)
         self.store.online=True
+        if office:
+            office.init_database(self.store.db)
         self.triage_since=self.store.meta('triage_since')
         if not self.triage_since:
             self.triage_since=datetime.now(MSK).replace(microsecond=0).isoformat()
@@ -542,6 +559,8 @@ class App(QMainWindow):
             self.prepare_data(w.progress.emit)
             w.progress.emit('Запуск: загружаю реестр писем')
             self.startup_rows=self.store.all()
+            if office:
+                office.load_history(self,w)
         self.job(work)
         self.pause.setEnabled(False);self.stop.setEnabled(False)
     def build_mail(self):
@@ -1365,7 +1384,7 @@ class App(QMainWindow):
             menu.addSeparator();add('Создать задачу из письма',self.create_selected_task);add('Карточка письма',lambda:self.card_fields.show());add('Подробности письма и анализа',self.show_analysis_details);add('Открыть оригинал EML',self.open_original)
         return menu
     def update_tasks(self):
-        tasks = tasks_from_records(self.records.values(), self.settings['since'])
+        tasks = tasks_from_records((r for r in self.records.values() if not self.outside_work(r)), self.settings['since'])
         tasks.extend(self.personal_tasks.values())
         active = sum(t['state']!='Завершено' for t in tasks)
         self.meeting_changes = {identity: task for task in tasks if task.get('event_updates')
@@ -1680,7 +1699,8 @@ class App(QMainWindow):
                 screen=QApplication.screenAt(icon_area.center()) or screen
         if self.closing or not screen or not self.settings['notify_new_mail'] or not notifications_allowed():
             return
-        records=sorted((self.records[identity] for identity in identities if identity in self.records),
+        records=sorted((self.records[identity] for identity in identities if identity in self.records
+                        and not self.outside_work(self.records[identity])),
                        key=lambda record:(record['date'],record['id']),reverse=True)
         if not records:return
         popup=MailPreviewPopup(self,records,dark=palette(self.settings.get('theme')))
@@ -1808,6 +1828,8 @@ class App(QMainWindow):
             if any(internal_folder(values[key]) for key in WORK_FOLDER_SETTINGS):
                 raise ValueError('Выберите рабочие папки для получения и сортировки писем.')
             account=self.settings['account'];self.validate_mail_account(account)
+            if office:
+                office.save_settings(self,values)
             self.settings.update(discover(values));self.settings['auto_sync']=self.auto.isChecked();self.settings['analysis_mode']=self.analysis_mode.currentData();self.write_settings()
             self.period_date.setText(self.settings['since']);self.note('Настройки сохранены');return True
         except Exception as e:QMessageBox.warning(self,'Настройки',str(e));return False
@@ -1857,6 +1879,8 @@ class App(QMainWindow):
             self.startup_failed=True;self.startup_loading=False
             for b in self.actions+[self.sync_button,self.save_card]:b.setEnabled(False)
         first_load = hasattr(self,'startup_rows')
+        if office and hasattr(worker,'projection'):
+            office.apply_history(self,worker)
         if hasattr(worker,'mail_notification_source') or first_load or getattr(worker,'task_edited',False):
             self.task_link.request()
         self.live_pending.clear();self.note(text);self.refresh()
@@ -1919,7 +1943,8 @@ class App(QMainWindow):
             settings['attachments_mode']='extract' if with_attachments else 'on_demand'
             baseline = getattr(worker, 'mail_notification_baseline', None)
             settings['route_pdf'] = bool(
-                location and received and location[1]==settings.get('inbox')
+                location and received and (location[1]==settings.get('inbox') or
+                                           (office and location[1]==settings.get('destination')))
                 and (received_since(received, baseline)
                      or received[:10] >= (datetime.now(MSK).date() - timedelta(days=7)).isoformat())
             )
@@ -1929,6 +1954,8 @@ class App(QMainWindow):
                     and received_since(received, baseline)):
                 rule_fields = settings['_rule_fields'] = ['', []]
             if with_ai:settings['analysis_mode']='full'
+            if office:
+                covers=office.source_hook(settings,location)
             record=analyze(raw,self.settings['account'],self.extractor(worker),settings,worker.progress.emit,cache=self.analysis_cache)
             cached_attachment_project = remote.get('attachment_project')
             if (not conflict and cached_attachment_project and not record.attachment_project
@@ -1974,9 +2001,11 @@ class App(QMainWindow):
                 if first_receipt:
                     self.store.set_meta(receipt_key,first_receipt)
             self.store.save_analysis(record,raw,location)
-            if rule_fields is not None:
+            if office and covers:
+                office.save_evidence(self.store.db,record,covers)
+            if rule_fields is not None and (not office or office.accept_rules(self.store.one(identity))):
                 rule=mail_rules.prepare(worker, location, received, self.store.one(identity), rule_fields)
-                if rule and rule.get('project'):
+                if rule and rule.get('project') and (not office or office.allow_label(record,rule['project'])):
                     self.store.change(identity,'project',rule['project'])
                     worker.progress.emit(f"Правило «{rule['name']}» назначило объект «{rule['project']}»")
         arrival = (location,received) if location and not force and not remote and not local else None
@@ -1987,6 +2016,7 @@ class App(QMainWindow):
         record = self.store.one(identity)
         baseline = getattr(worker, 'mail_notification_baseline', None)
         if (record and arrival and isinstance(baseline, str) and arrival[0][:2]==worker.mail_notification_source
+                and (not office or office.notify(self, record))
                 and new_incoming_since(record, arrival[1], baseline)):
             self.store.mark_new_incoming(identity)
             record['new_incoming']=True
@@ -2167,6 +2197,8 @@ class App(QMainWindow):
                 folders=dict.fromkeys(self.settings[key] for key in WORK_FOLDER_SETTINGS)
                 for folder in folders:
                     if not folder or internal_folder(folder):continue
+                    if office and inventory is not None and folder==self.settings['destination'] and folder not in names:
+                        continue
                     count=0
                     try:
                         if inventory is not None:box.reconcile(folder,self.store)
@@ -2205,10 +2237,14 @@ class App(QMainWindow):
                         w.progress.emit('Сжатие базы отложено: мало свободного места')
                 if released:
                     w.progress.emit(f'Удалены подтверждённые локальные копии: {released/1024/1024:.1f} МБ. Оригиналы остались на сервере.')
+                if office:
+                    office.sort_incoming(self,box,w)
                 w.checkpoint()
                 issues=getattr(box,'fetch_issues',[])
                 if isinstance(issues,list) and issues:raise RuntimeError(f'Загрузка завершена частично: обнаружено {len(issues)} проблем чтения почты или отметок. Остальные письма обработаны. Подробности в журнале; повторите обновление почты.')
                 w.checkpoint()
+                if office:
+                    office.update_history(self,box,w,inventory,since)
                 self.store.set_meta('last_mail_source',source_key(self.settings))
                 self.store.set_meta(baseline_key, started_sync)
                 self.store.set_meta('last_mail_sync',datetime.now(MSK).isoformat())
@@ -2225,7 +2261,10 @@ class App(QMainWindow):
         identity=record['id']
         if identity in self.managed_ids and identity not in self.active_ids:return False
         return not record['date'] or record['date'][:10]>=self.settings['since']
+    def outside_work(self,record):
+        return bool(office and office.excluded(self,record))
     def workspace_category(self,record,seen,today=None):
+        if self.outside_work(record):return ''
         meeting = getattr(self, 'meeting_changes', {}).get(record['id'])
         if meeting:
             notice = meeting['event_updates'][-1]
@@ -2279,7 +2318,8 @@ class App(QMainWindow):
             if self.filter=='С объектом' and not project_name(r):continue
             if self.filter=='Без объекта' and project_name(r):continue
             if self.filter=='С вложениями' and not r['attachments']:continue
-            if self.filter=='Сроки' and (not r.get('due') or r['state']=='Завершено'):continue
+            if office and self.filter in office.FILTERS and not office.matches(self.filter,r):continue
+            if self.filter=='Сроки' and (self.outside_work(r) or not r.get('due') or r['state']=='Завершено'):continue
             if self.filter in self.work_buttons:
                 category=self.workspace_category(r,self.message_seen(r,self.selected_folder),today)
                 if self.filter==WORK:
@@ -2297,12 +2337,12 @@ class App(QMainWindow):
         days = {(today-timedelta(days=i)).isoformat():0 for i in range(6,-1,-1)}
         for r in self.records.values():
             day = (r.get('date') or '')[:10]
-            if day in days and r.get('direction')=='Входящее' and self.in_work_period(r):
+            if day in days and r.get('direction')=='Входящее' and self.in_work_period(r) and not self.outside_work(r):
                 days[day] += 1
         self.day_view.refresh(today,self.tasks_page.tasks,list(days.values()),palette(self.settings.get('theme')))
 
     def update_bell(self):
-        unread=sum(r.get('direction')=='Входящее' and self.in_work_period(r) and not self.message_seen(r)
+        unread=sum(r.get('direction')=='Входящее' and not self.outside_work(r) and self.in_work_period(r) and not self.message_seen(r)
                    for r in self.records.values())
         self.bell.setToolTip(f'Непрочитанные входящие · {unread}')
         self.bell_dot.setVisible(unread>0)
@@ -2316,7 +2356,7 @@ class App(QMainWindow):
         self.refresh_day()
         self.update_work_buttons()
         deadlines=[deadline_view(r,today) for r in self.records.values()
-                   if r.get('due') and r['state']!='Завершено']
+                   if r.get('due') and r['state']!='Завершено' and not self.outside_work(r)]
         self.urgent_button.setText(f'Сроки: {len(deadlines)}')
         self.urgent_button.setToolTip(
             f'Срочно: {sum(view["urgent"] for view in deadlines)} · Просрочено: {sum(view["overdue"] for view in deadlines)}'
@@ -2393,7 +2433,7 @@ class App(QMainWindow):
             self.store.clear_new_incoming(cleared)
             self.new_incoming_ids.difference_update(cleared)
         self.refresh_folders()
-        self.registry_index = dict(self.records)
+        self.registry_index = office.registry(self,data) if office else dict(self.records)
         populate_projects(self)
         self.update_workspace_counts()
         last=self.store.meta('last_mail_sync')

@@ -11,10 +11,11 @@ from review_set import DASHES,REVISION_SEPARATOR,extract_review_sets
 from mail_providers import auth_error, connection_error, login_for, normalize, password_for
 
 RESERVED='_MailPilot_Sync'
-TASK_FOLDER='_MailPilot_Tasks_Public_v2'
+from profile_runtime import policy as _office
+TASK_FOLDER='_MailPilot_Tasks_v2' if _office else '_MailPilot_Tasks_Public_v2'
 
 def internal_folder(name):
- return name.strip().casefold() in (RESERVED.casefold(),TASK_FOLDER.casefold(),'_mailpilot_tasks_v2')
+ return name.strip().casefold() in (RESERVED.casefold(),'_mailpilot_tasks_public_v2','_mailpilot_tasks_v2')
 
 def decode_folder(value):
  value=value.decode('ascii') if isinstance(value,bytes) else value

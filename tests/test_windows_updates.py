@@ -14,12 +14,14 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'tools'))
+import create_feed
 if os.environ.get('PERSONAL_TEST_INSTALL'):
     test_root = Path(os.environ['PERSONAL_TEST_INSTALL'])
     version = json.loads((test_root / 'current.json').read_text(encoding='utf-8-sig'))['version']
-    sys.path.insert(0, str(test_root / 'versions' / version))
+    sys.path[:0] = [str(test_root / 'versions' / version), str(test_root)]
 else:
-    sys.path.insert(0, str(root / 'windows' / 'app'))
+    sys.path[:0] = [str(root / 'windows' / 'app'), str(root / 'windows')]
 import personal_update as u
 
 
@@ -38,6 +40,7 @@ class FakeResponse(io.BytesIO):
 class TestUpdate(unittest.TestCase):
     def setUp(self):
         private = ec.generate_private_key(ec.SECP256R1())
+        self.key = private
         self.sign = lambda data: b64(private.sign(data, ec.ECDSA(hashes.SHA256())))
         public = private.public_key().public_bytes(serialization.Encoding.DER,
                                                    serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -64,8 +67,131 @@ class TestUpdate(unittest.TestCase):
         self.opener.side_effect = [FakeResponse(value), FakeResponse(self.blob if content is None else content)]
         return value
 
-    def check(self, current='0.9.9', cancelled=lambda:False):
-        return u.check_update(self.cache, current, cancelled, self.progress)
+    def check(self, current='0.9.9', cancelled=lambda:False, channel='stable'):
+        return u.check_update(self.cache, current, cancelled, self.progress, channel=channel)
+
+    def test_publisher_signs_notes_and_legacy_metadata_remains_supported(self):
+        source = self.cache / 'release'
+        source.mkdir()
+        (source / 'MailPilot-Setup-1.0.0.exe').write_bytes(self.blob)
+        (source / 'MailPilot-Android-1.0.0.apk').write_bytes(b'fake android installer')
+        notes = 'Быстрый поиск.\nНастройки правил.'
+        for track in ('stable', 'beta'):
+            create_feed.create(source, '1.0.0', 8, self.key, channel=track, notes=notes)
+            signed = (source / 'update-v1.json').read_bytes()
+            release = u.verify_manifest(signed, track)
+            self.assertEqual((release.version, release.channel, release.notes), ('1.0.0', track, notes))
+            if track == 'beta':
+                with self.assertRaises(u.InvalidUpdate):
+                    u.verify_manifest(signed)
+        old = u.verify_manifest(self.envelope(self.metadata('0.9.2')))
+        self.assertEqual((old.channel, old.notes), ('stable', ''))
+        for change in (dict(notes='а' * 601),dict(notes='\x00'),dict(notes=42),dict(channel='preview')):
+            with self.assertRaises(ValueError):
+                create_feed.create(source, '1.0.0', 8, self.key, **change)
+            with self.assertRaises(u.InvalidUpdate):
+                u.verify_manifest(self.envelope(self.metadata(**change)), 'beta')
+
+    def test_stable_rejects_beta_even_from_official_source(self):
+        self.serve(self.metadata('1.0.1', channel='beta'))
+        with self.assertRaises(u.InvalidUpdate):
+            self.check('1.0.0')
+        self.assertEqual(self.opener.call_count, 1)
+        self.assertEqual(self.opener.call_args.args[0].full_url, u.FEED)
+        self.run_setup.assert_not_called()
+
+    def test_beta_uses_newer_version_and_stable_cannot_apply_its_cache(self):
+        stable = self.envelope(self.metadata('1.0.1'))
+        beta = self.envelope(self.metadata('1.0.2', channel='beta'))
+        self.opener.side_effect = [FakeResponse(stable), FakeResponse(beta), FakeResponse(self.blob)]
+        self.assertEqual(self.check('1.0.0', channel='beta'), beta)
+        self.assertEqual([x.args[0].full_url for x in self.opener.call_args_list], [
+            u.FEED, u.BETA_FEED, u.REPO + '/releases/download/v1.0.2/MailPilot-Setup-1.0.2.exe'])
+        with self.assertRaises(u.InvalidUpdate):
+            u.install_update(self.cache, '1.0.0', beta)
+        self.opener.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.check('1.0.0', channel='stable')
+        self.run_setup.assert_not_called()
+
+    def test_beta_falls_back_to_newer_stable_or_mirror(self):
+        stable = self.envelope(self.metadata('1.0.3'))
+        beta = self.envelope(self.metadata('1.0.2', channel='beta'))
+        for a,b in ((stable, beta), (stable, None), (stable, stable), (None,stable), (stable,b'{}')):
+            self.opener.side_effect = [FakeResponse(a) if a else OSError(), FakeResponse(b) if b else OSError(),
+                                       FakeResponse(self.blob)]
+            self.assertEqual(self.check('1.0.0', channel='beta'), stable)
+        self.opener.side_effect = [FakeResponse(stable), FakeResponse(beta)]
+        self.assertIsNone(self.check('1.0.4', channel='beta'))
+
+    def test_work_install_requires_profile_and_routes_only_to_work(self):
+        self.serve(self.metadata('1.0.1'))
+        prepared = self.check('1.0.0')
+        with self.assertRaises(u.InvalidUpdate):
+            u.install_update(self.cache, '1.0.0', prepared, work=True)
+        self.run_setup.assert_not_called()
+        profile = self.cache/'MailPilot'/'Profiles'/'Work'/'v1'/'profile.json'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('{}')
+        target = self.cache/'Programs'/'MailPilot-Personal-1.0.1'
+        target.mkdir(parents=True)
+        (target/'MailPilot.exe').touch()
+        (target/'current.json').write_text('{"version":"1.0.1"}')
+        launcher = u.install_update(self.cache, '1.0.0', prepared, work=True)
+        self.assertEqual(self.run_setup.call_args.args[0],
+                         [str(self.cache/'MailPilot-Setup-1.0.1.exe'), '--install', '--work'])
+        import update_ui
+        with patch.object(sys, 'argv', ['bootstrap.py','--work']), \
+                patch.object(update_ui.subprocess, 'Popen') as launch, \
+                patch.object(update_ui.QMessageBox, 'warning') as warning:
+            update_ui.relaunch(launcher)
+            launch.assert_called_once_with([str(launcher), '--work'], cwd=launcher.parent)
+            profile.unlink()
+            update_ui.relaunch(launcher)
+            self.assertEqual(launch.call_count, 1)
+            warning.assert_called_once()
+
+    def test_channel_switch_disarms_pending_update_and_notes_are_plain_text(self):
+        import qt_runtime
+        qt_runtime.configure_qt()
+        from PySide6.QtWidgets import QApplication, QComboBox, QCheckBox, QPushButton, QLabel, QWidget
+        from PySide6.QtCore import Qt
+        import update_ui
+        with patch.dict(os.environ, {'QT_QPA_PLATFORM': 'offscreen'}):
+            application = QApplication.instance() or QApplication([])
+        window = QWidget()
+        window.settings = {}
+        window.write_settings = Mock()
+        window.auto_update = QCheckBox(window)
+        window.auto_update.setChecked(True)
+        window.update_channel = QComboBox(window)
+        for channel in ('stable','beta'):
+            window.update_channel.addItem(channel.title(), channel)
+        window.update_notes = QLabel(window)
+        window.update_status = QLabel(window)
+        window.update_check = QPushButton(window)
+        window.update_apply = QPushButton(window)
+        window.update_badge = QPushButton(window)
+        controller = update_ui.UpdateController(window, self.cache, '1.0.0')
+        self.assertEqual(controller.channel, 'stable')
+        window.update_channel.setCurrentIndex(1)
+        self.assertEqual(window.settings['update_channel'], 'beta')
+        notes = 'Пример текста <img src="https://example.test/a">'
+        controller.pending = self.envelope(self.metadata('1.0.1', channel='beta', notes=notes))
+        controller.ready()
+        self.assertEqual(window.update_notes.textFormat(), Qt.TextFormat.PlainText)
+        self.assertIn(notes, window.update_notes.text())
+        window.update_channel.setCurrentIndex(0)
+        self.assertEqual(window.settings['update_channel'], 'stable')
+        self.assertIsNone(controller.pending)
+        self.assertTrue(window.update_apply.isHidden())
+        self.assertTrue(window.update_notes.isHidden())
+        controller.clean_exit = True
+        with patch.object(update_ui,'install_update') as install:
+            controller.after_exit()
+            install.assert_not_called()
+        window.close()
+        application.processEvents()
 
     def test_signed_download_verify_recheck_and_apply(self):
         envelope = self.serve()

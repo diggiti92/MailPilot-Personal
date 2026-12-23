@@ -168,7 +168,7 @@ class TaskLink(QObject):
         if not self.enabled():
             if not a.require_mail() or not self.supported():return
             if QMessageBox.question(a,'Подключить телефон?',
-                'MailPilot создаст в вашем ящике папку _MailPilot_Tasks_Public_v2. В неё будут записываться '
+                f'MailPilot создаст в вашем ящике папку {task_exchange.TASK_FOLDER}. В неё будут записываться '
                 'зашифрованные статусы и сроки задач, личные стикеры и заметки. Письма и вложения в неё не попадут. '
                 'Сохраните эту папку для обмена между устройствами.',
                 QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,

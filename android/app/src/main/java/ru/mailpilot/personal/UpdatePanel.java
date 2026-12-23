@@ -30,6 +30,7 @@ final class UpdatePanel {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,key)->draw();
     private TextView status, check, action;
+    private CheckBox beta;
     private boolean foreground, busy;
     private String progress="";
     private ReleaseFeed permissionPending;
@@ -55,7 +56,7 @@ final class UpdatePanel {
         UpdateJob.prefs(app).unregisterOnSharedPreferenceChangeListener(listener);
     }
     void close() { worker.shutdownNow(); }
-    void detach() { action=check=status=null; }
+    void detach() { action=check=status=null; beta=null; }
 
     void banner() {
         action=ui.button("",ui.TEAL,ui.LIGHT_TEAL,this::offer);
@@ -68,7 +69,7 @@ final class UpdatePanel {
         LinearLayout box=ui.card(form);
         box.addView(ui.label("О программе",18,ui.INK,true));
         ui.gap(box,5);
-        box.addView(ui.label("MailPilot Personal · Android · "+UpdateJob.current(app),14,ui.MUTED,false));
+        box.addView(ui.label("MailPilot · Android · "+UpdateJob.current(app),14,ui.MUTED,false));
         CheckBox toggle=new CheckBox(ui);
         toggle.setText("Проверять обновления автоматически");
         toggle.setTextSize(15);
@@ -81,6 +82,15 @@ final class UpdatePanel {
         });
         box.addView(toggle);
         box.addView(ui.label("Проверка на GitHub дважды в день. В безлимитной сети новая версия загружается автоматически. Установку нужно подтвердить в Android.",14,ui.MUTED,false));
+        beta=new CheckBox(ui);
+        beta.setText("Получать тестовые версии");
+        beta.setTextSize(15);
+        beta.setTextColor(ui.INK);
+        beta.setMinHeight(ui.dp(48));
+        beta.setChecked(UpdateJob.beta(app));
+        beta.setOnCheckedChangeListener((button,enabled)->UpdateJob.setBeta(app,enabled));
+        box.addView(beta);
+        box.addView(ui.label("По умолчанию доступны только стабильные версии. Тестовые выпуски могут содержать ошибки. Если отключить их, MailPilot дождётся следующей стабильной версии.",14,ui.MUTED,false));
         ui.gap(box,9);
         status=ui.label("",14,ui.INK,false);
         box.addView(status);
@@ -113,14 +123,23 @@ final class UpdatePanel {
         action.setEnabled(!busy);
         if (update!=null) {
             String title=UpdateJob.ready(app,update) ? "Установить " : "Загрузить ";
-            action.setText(busy ? progress : title+"MailPilot Personal "+update.version);
+            action.setText(busy ? progress : title+name(update));
         }
         if (check==null) return;
         check.setEnabled(!busy);
+        beta.setEnabled(!busy);
         long last=UpdateJob.prefs(app).getLong("checked",0);
         String details=last==0 ? "Обновления ещё не проверялись." :
             "Последняя проверка · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(last));
-        status.setText(busy ? progress : update==null ? details : "Доступна версия "+update.version+" · "+size(update));
+        status.setText(busy ? progress : update==null ? details : name(update)+" · "+size(update)+changes(update));
+    }
+
+    private static String name(ReleaseFeed update) {
+        return "MailPilot "+update.version+(update.beta ? " · тестовая версия" : "");
+    }
+
+    static String changes(ReleaseFeed update) {
+        return update.notes.isEmpty() ? "" : "\n\nЧто нового\n"+update.notes;
     }
 
     private static String size(ReleaseFeed update) {
@@ -182,9 +201,9 @@ final class UpdatePanel {
         ReleaseFeed update=UpdateJob.available(app);
         if (busy || update==null) return;
         boolean ready=UpdateJob.ready(app,update);
-        new AlertDialog.Builder(ui).setTitle("MailPilot Personal "+update.version)
+        new AlertDialog.Builder(ui).setTitle(name(update))
             .setMessage((ready?"Обновление загружено.":"Размер загрузки с GitHub — "+size(update)+".")+
-                " Перед установкой сохраните открытые письма. Android попросит подтвердить обновление.")
+                " Перед установкой сохраните открытые письма. Android попросит подтвердить обновление."+changes(update))
             .setNegativeButton("Позже",null)
             .setPositiveButton(ready?"Установить":"Загрузить и установить",(dialog,which)->startInstall(update)).show();
     }

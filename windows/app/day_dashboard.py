@@ -41,7 +41,7 @@ def summarize(owner, day):
     latest = []
     # Record timestamps are normalized to Moscow time in core before storage.
     for record in owner.records.values():
-        if not owner.in_work_period(record):
+        if not owner.in_work_period(record) or (hasattr(owner,'outside_work') and owner.outside_work(record)):
             continue
         stamp = record.get('date') or ''
         index = by_day.get(stamp[:10])

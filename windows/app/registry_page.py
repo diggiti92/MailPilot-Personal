@@ -748,6 +748,9 @@ class RegistryPage(QWidget):
         owner.export_button.setProperty('primary', True)
         owner.export_button.clicked.connect(owner.export)
         title.addWidget(owner.review_history_button)
+        from profile_runtime import policy
+        if policy:
+            policy.history_button(owner, title)
         title.addWidget(owner.export_button)
         outer.addLayout(title)
 
